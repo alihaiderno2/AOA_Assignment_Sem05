@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <utility>
 #include <queue>
+#include <algorithm>
 
 using namespace std;
 
@@ -34,6 +35,7 @@ class Graph {
 private:
     bool isDirected;
     vector<Vertex*> vertices;
+    void classifyEdgesVisit(Vertex* u, int& time) const;
 
     void resetAllVertices() const {
         for (const auto& v : vertices) {
@@ -46,6 +48,8 @@ private:
             vertices.push_back(new Vertex(i));
         }
     }
+
+    void collectComponentDFS(Vertex* u, vector<int>& component)const;
 
 public:
     Graph(Graph&& other) noexcept
@@ -101,6 +105,8 @@ public:
     // 7 & 8. Degrees
     void printDirectedDegrees() const;
     void printUndirectedDegrees() const;
+
+    void classifyEdges() const;
 };
 
 Graph Graph::fromAdjList(const vector<vector<int>>& list, bool directed) {
@@ -301,8 +307,219 @@ vector<int> Graph::topologicalSort() const{
             DFSVisitForTopoSort(u,time,topoOrder);
         }
     }
+    reverse(topoOrder.begin(), topoOrder.end());
+    return topoOrder;
+}
+
+Graph Graph::transposeUsingList()const{
+    Graph gt(vertices.size(),isDirected);
+    for(const Vertex* u: vertices){
+        for(const Vertex* v: u->neighbors){
+            gt.addDirectedEdge(v->id,u->id);
+        }
+    }
+    return gt;
+}
+
+vector<vector<int>> Graph::transposeUsingMatrix()const{
+    vector<vector<int>> matrix = toAdjMatrix();
+    for(auto u = 0;u<matrix.size();u++){
+        for(int v= u+1;v<matrix.size();v++){
+            swap(matrix[u][v],matrix[v][u]);
+        }
+    }
+    return matrix;
+}
+
+void Graph::collectComponentDFS(Vertex* u, vector<int>& component)const{
+    u->color = Color::GRAY;
+    component.push_back(u->id);
+
+    for(Vertex* v: u->neighbors){
+        if(v->color == Color::WHITE){
+            v->pi = u;
+            collectComponentDFS(v,component);
+        }
+    }
+    u->color = Color::BLACK;
+}
+vector<vector<int>> Graph::getConnectedComponents() const{
+    if(isDirected){
+        throw logic_error("Connected components apply to undirected graphs. Use getSCCs() for directed graphs.");
+    }
+    resetAllVertices();
+    vector<vector<int>> components;
+    for(Vertex* v: vertices){
+        if(v->color == Color::WHITE){
+            vector<int> component;
+            collectComponentDFS(v,component);
+            components.push_back(component);
+        }
+    }
+    return components;
+}
+
+vector<vector<int>> Graph::getSCCs() const {
+    if (!isDirected) {
+        throw logic_error("SCCs are only defined for directed graphs.");
+    }
+
+    DFS();
+
+    vector<pair<int, int>> finishingTimes;
+    finishingTimes.reserve(vertices.size());
+    for (Vertex* v : vertices) {
+        finishingTimes.push_back({v->id, v->f});
+    }
+
+    sort(finishingTimes.begin(), finishingTimes.end(), [](const pair<int, int>& p, const pair<int, int>& q) {
+        return p.second > q.second;
+    });
+
+    Graph gt = transposeUsingList();
+    gt.resetAllVertices();
+
+    vector<vector<int>> sccs;
+    for (int i = 0; i < (int)finishingTimes.size(); i++) {
+        int id = finishingTimes[i].first;
+        Vertex* uT = gt.vertices[id];
+        if (uT->color == Color::WHITE) {
+            vector<int> scc;
+            gt.collectComponentDFS(uT, scc);
+            sccs.push_back(scc);
+        }
+    }
+    return sccs;
+}
+
+string Graph::classifyConnectivity()const{
+    if(!isDirected){
+        throw logic_error("Connectivity classification is for directed graphs.");
+    }
+    if(vertices.empty()){
+        return "graph empty";
+    }
+
+    int totalSSCs = getSCCs().size();
+
+    if(totalSSCs == 1){
+        return "Strongly Connected";
+    }
 
 }
+
+void Graph::printDirectedDegrees() const{
+    if(!isDirected){
+        throw logic_error("Directed degrees are only applicable to directed graphs.");
+    }
+
+    int V = vertices.size();
+    vector<int> inDegree(V, 0);
+    vector<int> outDegree(V,0);
+    bool hasSelfLoop = false;
+    for(const Vertex* u : vertices){
+        outDegree[u->id] = u->neighbors.size();
+        for (const Vertex* v : u->neighbors) {
+            if (u->id == v->id) hasSelfLoop = true;
+            inDegree[v->id]++;
+        }
+    }
+
+    int totalEdges = 0;
+    for(int i = 0; i < V; ++i) {
+        cout << "Vertex " << i << ": In-Degree = " << inDegree[i] << ", Out-Degree = " << outDegree[i] << endl;
+        totalEdges += outDegree[i];
+    }
+
+
+    bool isComplete = !hasSelfLoop && (totalEdges == V * (V - 1));
+
+    for(int i = 0;i<V && isComplete;i++){
+        if (inDegree[i] != V - 1 || outDegree[i] != V - 1) {
+            isComplete = false;
+        }
+    }
+
+    cout << "Total Edges: " << totalEdges << "\n";
+    cout << "Complete Directed Graph: " << (isComplete ? "Yes" : "No") << "\n";
+}
+void Graph::printUndirectedDegrees() const{
+    if(isDirected){
+        throw logic_error("Undirected degrees are only applicable to undirected graphs.");
+    }
+
+    int V = vertices.size();
+    int totalDegreeSum = 0;
+    bool hasSelfLoop = false;
+    bool isComplete = (V > 0);
+
+    for(Vertex* v : vertices){
+        int deg = v->neighbors.size();
+        totalDegreeSum+= deg;
+
+        for(Vertex* u: v->neighbors){
+            if(v->id == u->id){
+                hasSelfLoop = true;
+            }
+        }
+
+        if(deg != V-1){
+            isComplete = false;
+        }
+    }
+
+    if (hasSelfLoop) isComplete = false;
+
+    cout << "Total Degree Sum (2|E|): " << totalDegreeSum
+         << " | Total Edges (|E|): " << (totalDegreeSum / 2) << "\n";
+    cout << "Complete Undirected Graph: " << (isComplete ? "Yes" : "No") << "\n";
+}
+
+void Graph::classifyEdgesVisit(Vertex* u, int& time)const{
+    time++;
+    u->id = time;
+    u->color = Color::GRAY;
+    for(Vertex* v: u->neighbors){
+        if(isDirected){
+            if(v->color == Color::WHITE){
+                cout << "Tree Edge: (" << u->id << ", " << v->id << ")\n";
+                v->pi = u;
+                classifyEdgesVisit(v,time);
+            } else if(v->color == Color::GRAY){
+                cout << "Back Edge: (" << u->id << ", " << v->id << ")\n";
+            } else if(v->color == Color::BLACK){
+                if(u->d < v->d){
+                    cout << "Forward Edge: (" << u->id << ", " << v->id << ")\n";
+                } else {
+                    cout << "Cross Edge: (" << u->id << ", " << v->id << ")\n";
+                }
+            }
+        }
+        else{
+            if(v->color == Color::WHITE){
+                cout << "Tree Edge: (" << u->id << ", " << v->id << ")\n";
+                v->pi = u;
+                classifyEdgesVisit(v,time);
+            } else if(v->color == Color::GRAY){
+                cout << "Back Edge: (" << u->id << ", " << v->id << ")\n";
+            }
+        }
+    }
+    u->color = Color::BLACK;
+    time++;
+    u->f = time;
+}
+
+void Graph::classifyEdges() const{
+    resetAllVertices();
+    int time = 0;
+    for(Vertex* u: vertices){
+        if(u->color == Color::WHITE){
+            classifyEdgesVisit(u,time);
+        }
+    }
+}
+
 int main() {
     vector<vector<int>> adjList = {
         {1, 2},
@@ -321,7 +538,29 @@ int main() {
     cout << "\nAfter Incidence Matrix Round-Trip:\n";
     g2.printAdjList();
 
+    // Test Task 7 & 8
+    vector<vector<int>> k3List = {
+        {1, 2},
+        {0, 2},
+        {0, 1}
+    };
+    Graph k3 = Graph::fromAdjList(k3List, false);
+    k3.printUndirectedDegrees(); // Each degree = 2, Complete = Yes
 
+    Graph k3Dir = Graph::fromAdjList(k3List, true);
+    k3Dir.printDirectedDegrees(); // Each in/out = 2, Complete = Yes
+
+    vector<vector<int>> clrsFig22_4 = {
+        {1, 3}, // 0(u) -> 1(v), 3(x)
+        {4},    // 1(v) -> 4(y)
+        {4, 5}, // 2(w) -> 4(y), 5(z)
+        {1},    // 3(x) -> 1(v)
+        {3},    // 4(y) -> 3(x)
+        {5}     // 5(z) -> 5(z) (self-loop = Back Edge)
+    };
+
+    Graph fig = Graph::fromAdjList(clrsFig22_4, true);
+    fig.classifyEdges();
 
     return 0;
 }
