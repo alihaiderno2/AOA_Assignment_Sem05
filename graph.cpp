@@ -6,6 +6,8 @@
 #include <utility>
 #include <queue>
 #include <algorithm>
+#include <sstream>
+#include <limits>
 
 using namespace std;
 
@@ -405,6 +407,9 @@ string Graph::classifyConnectivity()const{
     if(totalSSCs == 1){
         return "Strongly Connected";
     }
+    else{
+        return "Weakly Connected";
+    }
 
 }
 
@@ -520,47 +525,114 @@ void Graph::classifyEdges() const{
     }
 }
 
+
+// Helper: splits a comma-separated (or space-separated) line into integers
+vector<int> parseLine(const string& line) {
+    vector<int> values;
+    stringstream ss(line);
+    string token;
+    while (getline(ss, token, ',')) {
+        // Trim whitespace
+        size_t start = token.find_first_not_of(" \t\r\n");
+        if (start == string::npos) continue;
+        size_t end = token.find_last_not_of(" \t\r\n");
+        values.push_back(stoi(token.substr(start, end - start + 1)));
+    }
+    return values;
+}
+
+Graph readGraphFromStream(istream& in, bool isConsole = true) {
+    int repType;
+    int directedFlag;
+    int numVertices;
+
+    if (isConsole) {
+        cout << "Select Representation:\n"
+             << "  1. Adjacency List\n"
+             << "  2. Adjacency Matrix\n"
+             << "  3. Incidence Matrix\n"
+             << "Choice: ";
+    }
+    in >> repType;
+
+    if (isConsole) cout << "Graph Type (1 = Directed, 0 = Undirected): ";
+    in >> directedFlag;
+    bool isDirected = (directedFlag == 1);
+
+    if (isConsole) cout << "Number of vertices: ";
+    in >> numVertices;
+    in.ignore(numeric_limits<streamsize>::max(), '\n');
+
+    if (repType == 1) {
+        // --- 1. ADJACENCY LIST ---
+        int oneBasedFlag = 1;
+        if (isConsole) {
+            cout << "Are vertex IDs 1-based? (1 = Yes [e.g. 1,2,3], 0 = No [0-based]): ";
+            in >> oneBasedFlag;
+            in.ignore(numeric_limits<streamsize>::max(), '\n');
+            cout << "Enter " << numVertices << " lines (comma-separated neighbors, blank line for none):\n";
+        }
+
+        vector<vector<int>> adjList(numVertices);
+        for (int u = 0; u < numVertices; ++u) {
+            string line;
+            getline(in, line);
+            for (int v : parseLine(line)) {
+                int target = (oneBasedFlag == 1) ? (v - 1) : v;
+                if (target < 0 || target >= numVertices) {
+                    throw out_of_range("Vertex index out of range in adjacency list.");
+                }
+                adjList[u].push_back(target);
+            }
+        }
+        return Graph::fromAdjList(adjList, isDirected);
+
+    } else if (repType == 2) {
+        // --- 2. ADJACENCY MATRIX (V x V) ---
+        if (isConsole) {
+            cout << "Enter " << numVertices << "x" << numVertices << " matrix (comma-separated):\n";
+        }
+
+        vector<vector<int>> matrix(numVertices);
+        for (int u = 0; u < numVertices; ++u) {
+            string line;
+            getline(in, line);
+            matrix[u] = parseLine(line);
+            if ((int)matrix[u].size() != numVertices) {
+                throw invalid_argument("Row size does not match number of vertices.");
+            }
+        }
+        return Graph::fromAdjMatrix(matrix, isDirected);
+
+    } else if (repType == 3) {
+        // --- 3. INCIDENCE MATRIX (V x E) ---
+        if (isConsole) {
+            cout << "Enter " << numVertices << " rows of incidence matrix (comma-separated):\n";
+        }
+
+        vector<vector<int>> inc(numVertices);
+        for (int i = 0; i < numVertices; ++i) {
+            string line;
+            getline(in, line);
+            inc[i] = parseLine(line);
+            if (i > 0 && inc[i].size() != inc[0].size()) {
+                throw invalid_argument("Inconsistent number of edge columns in incidence matrix.");
+            }
+        }
+        return Graph::fromIncidenceMatrix(inc, isDirected);
+    }
+
+    throw invalid_argument("Invalid representation type selected.");
+}
+
 int main() {
-    vector<vector<int>> adjList = {
-        {1, 2},
-        {0, 2},
-        {0, 1, 3},
-        {2}
-    };
-
-    Graph g = Graph::fromAdjList(adjList, false);
-    cout << "Original Adj List:\n";
-    g.printAdjList();
-
-    // Round-trip test: AdjList -> IncidenceMatrix -> Graph -> AdjList
-    auto inc = g.toIncidenceMatrix();
-    Graph g2 = Graph::fromIncidenceMatrix(inc, false);
-    cout << "\nAfter Incidence Matrix Round-Trip:\n";
-    g2.printAdjList();
-
-    // Test Task 7 & 8
-    vector<vector<int>> k3List = {
-        {1, 2},
-        {0, 2},
-        {0, 1}
-    };
-    Graph k3 = Graph::fromAdjList(k3List, false);
-    k3.printUndirectedDegrees(); // Each degree = 2, Complete = Yes
-
-    Graph k3Dir = Graph::fromAdjList(k3List, true);
-    k3Dir.printDirectedDegrees(); // Each in/out = 2, Complete = Yes
-
-    vector<vector<int>> clrsFig22_4 = {
-        {1, 3}, // 0(u) -> 1(v), 3(x)
-        {4},    // 1(v) -> 4(y)
-        {4, 5}, // 2(w) -> 4(y), 5(z)
-        {1},    // 3(x) -> 1(v)
-        {3},    // 4(y) -> 3(x)
-        {5}     // 5(z) -> 5(z) (self-loop = Back Edge)
-    };
-
-    Graph fig = Graph::fromAdjList(clrsFig22_4, true);
-    fig.classifyEdges();
+    try {
+        Graph g = readGraphFromStream(cin, true);
+        cout << "Graph successfully created.\n";
+        g.printAdjList();
+    } catch (const exception& e) {
+        cerr << "Error: " << e.what() << endl;
+    }
 
     return 0;
 }
